@@ -7,6 +7,7 @@ Usage:
 
 Commands:
     add <url>          Add a bookmark from URL
+    delete <id>        Delete a bookmark by id
     stats              Show dashboard statistics
     digest             Generate weekly digest
     health             Run health checks
@@ -401,6 +402,25 @@ def cmd_resolve(args: argparse.Namespace) -> int:
         except OSError:
             pass
 
+    return 0
+
+
+# ============================================================================
+# COMMAND: delete
+# ============================================================================
+def cmd_delete(args: argparse.Namespace) -> int:
+    """Delete a bookmark, its analysis, and any pending files by id."""
+    from forger.bookmark_workflow import delete_bookmark_by_id
+
+    success, message = delete_bookmark_by_id(
+        args.bookmark_id,
+        pending_dir=DATA_DIR / "pending",
+    )
+    if not success:
+        print_error(message)
+        return 1
+
+    print_success(message)
     return 0
 
 
@@ -920,6 +940,7 @@ def create_parser() -> argparse.ArgumentParser:
 Examples:
   forge add https://x.com/user/status/123     Add a bookmark
   forge add <url> --replace --agent            Re-scrape/replace existing URL
+  forge delete bookmark_0123456789ab           Delete a bookmark by id
   forge stats                                  Show statistics
   forge status                                 Show project status
   forge status --format html -o status.html    Generate HTML report
@@ -962,6 +983,11 @@ For more help on a command:
     resolve_parser = subparsers.add_parser("resolve", help="Ingest an agent-written analysis for a pending bookmark")
     resolve_parser.add_argument("bookmark_id", help="Bookmark id from `forge add --agent`")
     resolve_parser.set_defaults(func=cmd_resolve)
+
+    # delete
+    delete_parser = subparsers.add_parser("delete", help="Delete a bookmark, its analysis, and any pending files")
+    delete_parser.add_argument("bookmark_id", help="Bookmark id (e.g. bookmark_<12 hex chars>)")
+    delete_parser.set_defaults(func=cmd_delete)
     
     # stats
     stats_parser = subparsers.add_parser("stats", help="Show dashboard statistics")

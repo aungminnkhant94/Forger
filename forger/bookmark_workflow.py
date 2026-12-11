@@ -20,9 +20,13 @@ from forger.storage import (
     invalidate_cache,
     load_bookmarks,
     load_analysis_results,
+    load_known_bookmark_ids_fresh,
+    load_seen_bookmark_ids_fresh,
     merge_bookmarks,
     save_analysis_results,
     save_bookmarks,
+    save_known_bookmark_ids,
+    save_seen_bookmark_ids,
     upsert_analysis_results,
 )
 from forger.utils import _canonical_bookmark_identity, stable_bookmark_id
@@ -346,6 +350,80 @@ def _sync_dashboard() -> None:
 
     if not sync_dashboard_data():
         raise RuntimeError("Dashboard sync failed")
+
+
+def delete_bookmark_by_id(bookmark_id: str, pending_dir=None) -> tuple[bool, str]:
+    """Delete a bookmark, its analysis row, seen-id entries, and pending files.
+
+    Reuses ``pending_paths_for_bookmark_id`` so malformed or path-escaping ids
+    are rejected before touching storage or ``data/pending/``.
+    """
+    from pathlib import Path
+    from config.settings import DATA_DIR
+    from forger.utils import UnsafeBookmarkIdError, pending_paths_for_bookmark_id
+
+    target_pending = Path(pending_dir) if pending_dir is not None else DATA_DIR / "pending"
+    try:
+        analysis_path, content_path = pending_paths_for_bookmark_id(target_pending, bookmark_id)
+    except UnsafeBookmarkIdError as exc:
+        return False, str(exc)
+
+    clean_id = analysis_path.name.removesuffix(".analysis.json")
+    removed_bookmark: Optional[Bookmark] = None
+    removed_analysis = False
+    removed_pending = 0
+
+    with data_lock():
+        invalidate_cache()
+        bookmarks = load_bookmarks()
+        kept_bookmarks = []
+        for bm in bookmarks:
+            if bm.id == clean_id and removed_bookmark is None:
+                removed_bookmark = bm
+            elif bm.id != clean_id:
+                kept_bookmarks.append(bm)
+
+        analyses = load_analysis_results()
+        kept_analyses = [a for a in analyses if a.bookmark_id != clean_id]
+        removed_analysis = len(kept_analyses) != len(analyses)
+
+        known_ids = load_known_bookmark_ids_fresh()
+        seen_ids = load_seen_bookmark_ids_fresh()
+        in_known = clean_id in known_ids
+        in_seen = clean_id in seen_ids
+
+        pending_hits = [p for p in (analysis_path, content_path) if p.exists()]
+
+        if not (removed_bookmark or removed_analysis or in_known or in_seen or pending_hits):
+            return False, f"Bookmark {clean_id} not found"
+
+        if removed_bookmark is not None:
+            save_bookmarks(kept_bookmarks)
+        if removed_analysis:
+            save_analysis_results(kept_analyses)
+        if in_known:
+            known_ids.discard(clean_id)
+            save_known_bookmark_ids(known_ids)
+        if in_seen:
+            seen_ids.discard(clean_id)
+            save_seen_bookmark_ids(seen_ids)
+
+        for path in pending_hits:
+            path.unlink(missing_ok=True)
+            removed_pending += 1
+
+    if removed_bookmark is not None or removed_analysis:
+        try:
+            _sync_dashboard()
+        except Exception as exc:
+            LOGGER.warning(f"Failed to sync dashboard after delete: {exc}")
+
+    if removed_bookmark is not None:
+        label = (removed_bookmark.title or removed_bookmark.url or clean_id).strip()
+        if len(label) > 60:
+            label = label[:57] + "..."
+        return True, f"Deleted {clean_id} ({label})"
+    return True, f"Deleted leftover records for {clean_id} ({removed_pending} pending file(s))"
 
 
 def _verify_ingestion_invariants(

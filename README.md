@@ -66,25 +66,10 @@ python forge add https://en.wikipedia.org/wiki/Bookmark_(digital) --agent    # p
 python forge stats           # should show 1 bookmark
 ```
 
-Then **delete the setup-check bookmark** so the library stays empty of test junk.
-There is no `forge delete` yet — drop it with the storage helpers (use the id
-`forge add` printed):
+Then **delete the setup-check bookmark** so the library stays empty of test junk (use the id `forge add` printed):
 
 ```bash
-python -c "
-from config.settings import DATA_DIR
-from forger.storage import (
-    data_lock, invalidate_cache, load_bookmarks, save_bookmarks,
-    load_analysis_results, save_analysis_results,
-)
-BID = 'bookmark_REPLACE_ME'  # id from forge add
-with data_lock():
-    invalidate_cache()
-    save_bookmarks([b for b in load_bookmarks() if b.id != BID])
-    save_analysis_results([a for a in load_analysis_results() if a.bookmark_id != BID])
-for p in (DATA_DIR / 'pending').glob(BID + '.*'):
-    p.unlink(missing_ok=True)
-"
+python forge delete bookmark_REPLACE_ME
 ```
 
 Use a page with real content (any third-party page works — Wikipedia, PubMed, a blog). Do **not** use this repo's own GitHub URL or README as the setup-check bookmark. Near-empty pages such as `https://example.com` are refused on purpose (`SCRAPE_FAILED`, nothing saved). **Do not keep** the setup-check bookmark after verify.
@@ -112,6 +97,7 @@ forge add <url> --agent  agent mode: no API key — saves content for YOUR agent
 forge add <url> --note ".."  pass the user's own words with the link — strongest analysis signal
 forge add <url|id> --replace  re-scrape and overwrite an existing bookmark
 forge resolve <id>       ingest the agent-written analysis (completes agent mode)
+forge delete <id>        remove a bookmark, its analysis, and any pending files
 forge retag --agent --tag coding  dry run; --apply queues those bookmarks so your agent re-picks tags
 forge search <q>         full-text search across everything
 forge stats              counts, bucket distribution, priorities
@@ -151,8 +137,8 @@ Running several `forge add` commands at once is safe: writes to the data files a
 
 Every scrape either saves real content or is refused. A refused link prints `SCRAPE_FAILED` and nothing is stored, so your agent never fills in a page it couldn't read. Retry later with `forge add <url> --replace`.
 
-- **Works:** X posts (including long posts; a post that is mostly a link also saves the linked article), news sites, blogs, GitHub, Hacker News items, WeChat articles.
-- **Partial:** Nature and ACS papers save the title and abstract from Crossref when the site blocks the page (Nature only if an abstract exists). If no source has the full text of a long X post, the short version is saved and a warning is logged.
+- **Works:** X posts (including long posts; a post that is mostly a link also saves the linked article), news sites, blogs, GitHub, Hacker News items, WeChat articles, and PubChem compound pages (structured properties via PUG REST).
+- **Partial:** Nature, ACS/JACS, Cell/ScienceDirect (PII URLs), bioRxiv/medRxiv, and chemRxiv papers fall back to title and abstract metadata from Crossref (with Europe PMC abstract lookup) when publisher HTML is blocked (Nature only if an abstract exists). If no source has the full text of a long X post, the short version is saved and a warning is logged.
 - **Refused by design:** video download or transcription (video links save from page text only); bot-check, captcha, empty and thin pages.
 - **Commonly blocked by the site (HTTP 403):** APS journals, phys.org, The Atlantic, Medium, New Scientist.
 - **Blocked:** private and local network addresses (localhost, 10.x, 192.168.x, etc.).
