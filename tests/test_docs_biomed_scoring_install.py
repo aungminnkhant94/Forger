@@ -13,7 +13,7 @@ ANTI_ARCHIVE_MARKERS = (
 SETUP_DELETE_MARKERS = (
     "Delete the setup-check bookmark",
     "do not leave",
-    "save_bookmarks",
+    "forge delete",
 )
 SCORE_SPREAD_MARKERS = (
     "exact same",
@@ -45,8 +45,10 @@ def test_setup_docs_require_delete_after_verify():
         assert any(m.lower() in text.lower() for m in SETUP_DELETE_MARKERS), text[:240]
     assert "Delete the setup-check bookmark" in readme or "delete the setup-check bookmark" in readme.lower()
     assert "Delete the setup-check bookmark" in setup
-    assert "save_bookmarks" in readme and "data_lock" in readme
-    assert "forge delete" in readme.lower()  # documents that it does not exist yet
+    assert "forge delete" in readme.lower()
+    assert "forge delete" in setup.lower()
+    assert "no `forge delete` yet" not in readme.lower()
+    assert "no `forge delete` yet" not in setup.lower()
     assert "do not keep" in readme.lower() or "do not leave" in setup.lower()
 
 
